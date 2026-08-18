@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>آزمون آنلاین</title>
+<style>
+  :root {
+    --ink: #1c2521;
+    --paper: #f6f4ee;
+    --line: #d8d3c4;
+    --accent: #2f6f4e;
+    --accent-soft: #e3ede6;
+    --danger: #a4402f;
+    --danger-soft: #f4e5e1;
+    --mono: 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px 80px;
+  }
+  .wrap { width: 100%; max-width: 640px; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  h1 { font-size: 26px; margin: 0 0 4px; line-height: 1.35; }
+  .desc { color: #57614f; font-size: 14px; margin-bottom: 28px; }
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 22px;
+    margin-bottom: 40px;
+  }
+  .gate { text-align: center; padding: 48px 20px; }
+  .gate p { color: #57614f; margin: 0 0 20px; }
+  input[type=text], textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 15px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  textarea { resize: vertical; min-height: 90px; }
+  input[type=text]:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button {
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 12px 22px;
+    border-radius: 8px;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+  button:hover { opacity: 0.92; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .q-index {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+  .q-text { font-size: 16px; font-weight: 600; margin-bottom: 14px; line-height: 1.6; }
+  .options { display: flex; flex-direction: column; gap: 8px; }
+  .option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .option:hover { border-color: var(--accent); }
+  .option.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .option input { accent-color: var(--accent); }
+  .error { background: var(--danger-soft); color: var(--danger); padding: 12px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; }
+  .footer-bar { display: flex; justify-content: flex-end; margin-top: 8px; }
+  .result-score { font-family: var(--mono); font-size: 42px; color: var(--accent); margin: 8px 0; }
+  .result-max { color: #57614f; font-size: 14px; }
+  .feedback-item { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; font-size: 14px; }
+  .feedback-item .fq { font-weight: 600; margin-bottom: 4px; }
+  .feedback-item .fs { color: var(--accent); font-family: var(--mono); font-size: 13px; margin-bottom: 4px; }
+  .loading { text-align: center; color: #57614f; padding: 60px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">آزمون آنلاین</div>
+  <h1 id="quizTitle">در حال بارگذاری…</h1>
+  <div class="desc" id="quizDesc"></div>
+  <div id="app"></div>
+</div>
+
+<script>
+// آدرس API ربات (Worker) — این باید به آدرس واقعی Worker شما تغییر کنه
+const API_BASE = "https://YOUR-WORKER-URL.workers.dev";
+
+const params = new URLSearchParams(location.search);
+let token = params.get("token") || "";
+let quizData = null;
+const app = document.getElementById("app");
+
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k === "html") e.innerHTML = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of [].concat(children)) if (c) e.appendChild(c);
+  return e;
+}
+
+function renderGate() {
+  app.innerHTML = "";
+  const card = el("div", { class: "card gate" });
+  card.appendChild(el("p", { html: "توکنی که از ربات دریافت کردید رو وارد کنید" }));
+  const input = el("input", { type: "text", placeholder: "توکن آزمون" });
+  input.value = token;
+  const btn = el("button", {}, []);
+  btn.textContent = "ورود به آزمون";
+  btn.onclick = () => {
+    token = input.value.trim();
+    if (!token) return;
+    history.replaceState(null, "", "?token=" + encodeURIComponent(token));
+    loadQuiz();
+  };
+  card.appendChild(input);
+  card.appendChild(el("div", { style: "height:14px" }));
+  card.appendChild(btn);
+  app.appendChild(card);
+}
+
+async function loadQuiz() {
+  document.getElementById("quizTitle").textContent = "در حال بارگذاری…";
+  app.innerHTML = '<div class="loading">در حال دریافت سؤالات…</div>';
+  try {
+    const res = await fetch(`${API_BASE}/api/quiz/${encodeURIComponent(token)}`);
+    const data = await res.json();
+    if (!data.ok) {
+      document.getElementById("quizTitle").textContent = "خطا";
+      app.innerHTML = `<div class="error">${data.error || "خطای نامشخص"}</div>`;
+      return;
+    }
+    quizData = data;
+    document.getElementById("quizTitle").textContent = data.quiz.title;
+    document.getElementById("quizDesc").textContent = data.quiz.description || "";
+    renderQuiz();
+  } catch (e) {
+    document.getElementById("quizTitle").textContent = "خطا";
+    app.innerHTML = '<div class="error">اتصال به سرور برقرار نشد. اتصال اینترنت را بررسی کنید.</div>';
+  }
+}
+
+function renderQuiz() {
+  app.innerHTML = "";
+  const answers = {};
+  quizData.questions.forEach((q, idx) => {
+    const card = el("div", { class: "card" });
+    card.appendChild(el("div", { class: "q-index" }, el("span", { html: `سؤال ${idx + 1} از ${quizData.questions.length}` })));
+    card.appendChild(el("div", { class: "q-text" }, el("span", { html: q.question_text })));
+    if (q.question_type === "multiple_choice") {
+      const optWrap = el("div", { class: "options" });
+      (q.options || []).forEach((opt, optIdx) => {
+        const label = el("label", { class: "option" });
+        const radio = el("input", { type: "radio", name: "q_" + q.id });
+        radio.onchange = () => {
+          answers[q.id] = { questionId: q.id, selectedOption: optIdx };
+          [...optWrap.children].forEach((c) => c.classList.remove("selected"));
+          label.classList.add("selected");
+        };
+        label.appendChild(radio);
+        label.appendChild(el("span", { html: opt }));
+        optWrap.appendChild(label);
+      });
+      card.appendChild(optWrap);
+    } else {
+      const textarea = el("textarea", { placeholder: "پاسخ خود را بنویسید…" });
+      textarea.oninput = () => {
+        answers[q.id] = { questionId: q.id, answerText: textarea.value };
+      };
+      card.appendChild(textarea);
+    }
+    app.appendChild(card);
+  });
+
+  const submitBtn = el("button", {});
+  submitBtn.textContent = "ثبت نهایی آزمون";
+  const bar = el("div", { class: "footer-bar" }, submitBtn);
+  app.appendChild(bar);
+
+  submitBtn.onclick = async () => {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "در حال ارسال و تصحیح…";
+    try {
+      const res = await fetch(`${API_BASE}/api/quiz/${encodeURIComponent(token)}/submit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: Object.values(answers) })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "ثبت نهایی آزمون";
+        app.insertBefore(el("div", { class: "error", html: data.error || "خطا در ارسال" }), app.firstChild);
+        return;
+      }
+      renderResult(data);
+    } catch (e) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "ثبت نهایی آزمون";
+      app.insertBefore(el("div", { class: "error", html: "ارسال با خطا مواجه شد. دوباره تلاش کنید." }), app.firstChild);
+    }
+  };
+}
+
+function renderResult(data) {
+  app.innerHTML = "";
+  const card = el("div", { class: "card", style: "text-align:center" });
+  card.appendChild(el("div", { class: "eyebrow", html: "نتیجه‌ی آزمون" }));
+  card.appendChild(el("div", { class: "result-score", html: String(data.totalScore) }));
+  card.appendChild(el("div", { class: "result-max", html: `از ${data.maxPossibleScore} نمره` }));
+  app.appendChild(card);
+  const note = el("p", { style: "text-align:center;color:#57614f;font-size:14px" });
+  note.textContent = "نتیجه برای شما در تلگرام هم ارسال شد.";
+  app.appendChild(note);
+}
+
+if (token) {
+  loadQuiz();
+} else {
+  renderGate();
+}
+</script>
+</body>
+</html>
