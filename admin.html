@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>پنل طراحی آزمون</title>
+<style>
+  :root {
+    --ink: #1c2521;
+    --paper: #f6f4ee;
+    --line: #d8d3c4;
+    --accent: #2f6f4e;
+    --accent-soft: #e3ede6;
+    --danger: #a4402f;
+    --danger-soft: #f4e5e1;
+    --mono: 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    min-height: 100vh;
+    padding: 24px 16px 80px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .12em; color: var(--accent); text-transform: uppercase; margin-bottom: 6px; }
+  h1 { font-size: 24px; margin: 0 0 24px; }
+  h2 { font-size: 17px; margin: 0 0 14px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+  .gate { text-align: center; padding: 48px 20px; }
+  input[type=text], input[type=number], textarea, select {
+    width: 100%; font-family: inherit; font-size: 14px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); margin-bottom: 10px;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  label.field-label { font-size: 12px; color: #57614f; display: block; margin-bottom: 4px; }
+  button {
+    font-family: inherit; font-size: 14px; font-weight: 600; padding: 10px 18px;
+    border-radius: 8px; border: none; background: var(--accent); color: #fff; cursor: pointer;
+  }
+  button.danger { background: var(--danger); }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .quiz-item { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .quiz-item-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .quiz-item-head strong { font-size: 15px; }
+  .badge { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 20px; background: var(--accent-soft); color: var(--accent); }
+  .badge.off { background: var(--danger-soft); color: var(--danger); }
+  .q-row { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; font-size: 13px; }
+  .q-row .qtxt { font-weight: 600; margin-bottom: 4px; }
+  .q-row .opts { color: #57614f; font-size: 12px; }
+  .row-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .error { background: var(--danger-soft); color: var(--danger); padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
+  .toggle-row { display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">پنل سازنده</div>
+  <h1>طراحی آزمون</h1>
+  <div id="app"></div>
+</div>
+
+<script>
+// آدرس API ربات (Worker) — این باید به آدرس واقعی Worker شما تغییر کنه
+const API_BASE = "https://YOUR-WORKER-URL.workers.dev";
+
+const params = new URLSearchParams(location.search);
+let ownerToken = params.get("token") || localStorage.getItem("quiz_owner_token") || "";
+const app = document.getElementById("app");
+
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k === "html") e.innerHTML = v;
+    else if (k === "style") e.setAttribute("style", v);
+    else e.setAttribute(k, v);
+  }
+  for (const c of [].concat(children)) if (c) e.appendChild(c);
+  return e;
+}
+
+async function api(action, body = {}) {
+  const res = await fetch(`${API_BASE}/api/quiz/owner/${encodeURIComponent(ownerToken)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...body })
+  });
+  return res.json();
+}
+async function apiGet() {
+  const res = await fetch(`${API_BASE}/api/quiz/owner/${encodeURIComponent(ownerToken)}`);
+  return res.json();
+}
+
+function renderGate(errorMsg) {
+  app.innerHTML = "";
+  const card = el("div", { class: "card gate" });
+  if (errorMsg) card.appendChild(el("div", { class: "error", html: errorMsg }));
+  card.appendChild(el("p", { html: "توکن سازنده را وارد کنید (از ربات دریافت می‌شود)" }));
+  const input = el("input", { type: "text", placeholder: "توکن سازنده" });
+  input.value = ownerToken;
+  const btn = el("button", {});
+  btn.textContent = "ورود";
+  btn.onclick = () => {
+    ownerToken = input.value.trim();
+    if (!ownerToken) return;
+    localStorage.setItem("quiz_owner_token", ownerToken);
+    history.replaceState(null, "", "?token=" + encodeURIComponent(ownerToken));
+    load();
+  };
+  card.appendChild(input);
+  card.appendChild(el("div", { style: "height:12px" }));
+  card.appendChild(btn);
+  app.appendChild(card);
+}
+
+async function load() {
+  app.innerHTML = '<div class="card">در حال بارگذاری…</div>';
+  const data = await apiGet().catch(() => ({ ok: false, error: "اتصال برقرار نشد" }));
+  if (!data.ok) {
+    renderGate(data.error);
+    return;
+  }
+  renderApp(data.quizzes);
+}
+
+function renderApp(quizzes) {
+  app.innerHTML = "";
+
+  // فرم ساخت آزمون جدید
+  const createCard = el("div", { class: "card" });
+  createCard.appendChild(el("h2", { html: "➕ ساخت آزمون جدید" }));
+  const titleInput = el("input", { type: "text", placeholder: "عنوان آزمون" });
+  const descInput = el("textarea", { placeholder: "توضیح کوتاه (اختیاری)" });
+  const createBtn = el("button", {});
+  createBtn.textContent = "ساخت آزمون";
+  createBtn.onclick = async () => {
+    if (!titleInput.value.trim()) return;
+    createBtn.disabled = true;
+    await api("create_quiz", { title: titleInput.value.trim(), description: descInput.value.trim() });
+    load();
+  };
+  createCard.appendChild(titleInput);
+  createCard.appendChild(descInput);
+  createCard.appendChild(createBtn);
+  app.appendChild(createCard);
+
+  // لیست آزمون‌های موجود
+  const listCard = el("div", { class: "card" });
+  listCard.appendChild(el("h2", { html: `📋 آزمون‌های موجود (${quizzes.length})` }));
+  if (quizzes.length === 0) {
+    listCard.appendChild(el("p", { style: "color:#57614f;font-size:14px", html: "هنوز آزمونی ساخته نشده." }));
+  }
+  quizzes.forEach((quiz) => listCard.appendChild(renderQuizItem(quiz)));
+  app.appendChild(listCard);
+}
+
+function renderQuizItem(quiz) {
+  const wrap = el("div", { class: "quiz-item" });
+  const head = el("div", { class: "quiz-item-head" });
+  head.appendChild(el("strong", { html: quiz.title }));
+  const badge = el("span", { class: quiz.is_active ? "badge" : "badge off", html: quiz.is_active ? "فعال" : "غیرفعال" });
+  head.appendChild(badge);
+  wrap.appendChild(head);
+  if (quiz.description) wrap.appendChild(el("div", { style: "color:#57614f;font-size:13px;margin-bottom:8px", html: quiz.description }));
+
+  quiz.questions.forEach((q, idx) => {
+    const row = el("div", { class: "q-row" });
+    row.appendChild(el("div", { class: "qtxt", html: `${idx + 1}. ${q.question_text}` }));
+    if (q.question_type === "multiple_choice") {
+      const opts = JSON.parse(q.options_json || "[]");
+      row.appendChild(el("div", { class: "opts", html: `گزینه‌ها: ${opts.join(" | ")} — جواب درست: گزینه ${Number(q.correct_option) + 1}` }));
+    } else {
+      row.appendChild(el("div", { class: "opts", html: `تشریحی — حداکثر نمره: ${q.max_score}` }));
+    }
+    const delQBtn = el("button", { class: "ghost", style: "margin-top:6px;font-size:12px;padding:4px 10px" });
+    delQBtn.textContent = "حذف سؤال";
+    delQBtn.onclick = async () => {
+      await api("delete_question", { questionId: q.id });
+      load();
+    };
+    row.appendChild(delQBtn);
+    wrap.appendChild(row);
+  });
+
+  // فرم افزودن سؤال جدید
+  const qForm = el("div", { class: "q-row" });
+  qForm.appendChild(el("div", { class: "field-label" == "" ? "" : "" }));
+  const typeSelect = el("select", {});
+  typeSelect.appendChild(el("option", { value: "multiple_choice", html: "چندگزینه‌ای" }));
+  typeSelect.appendChild(el("option", { value: "essay", html: "تشریحی" }));
+  const qText = el("textarea", { placeholder: "متن سؤال" });
+  const mcWrap = el("div", {});
+  const opt1 = el("input", { type: "text", placeholder: "گزینه ۱" });
+  const opt2 = el("input", { type: "text", placeholder: "گزینه ۲" });
+  const opt3 = el("input", { type: "text", placeholder: "گزینه ۳ (اختیاری)" });
+  const opt4 = el("input", { type: "text", placeholder: "گزینه ۴ (اختیاری)" });
+  const correctSelect = el("select", {});
+  [1, 2, 3, 4].forEach((n) => correctSelect.appendChild(el("option", { value: String(n - 1), html: `گزینه‌ی درست: ${n}` })));
+  mcWrap.appendChild(opt1);
+  mcWrap.appendChild(opt2);
+  mcWrap.appendChild(opt3);
+  mcWrap.appendChild(opt4);
+  mcWrap.appendChild(correctSelect);
+  const scoreInput = el("input", { type: "number", placeholder: "حداکثر نمره", value: "1", min: "1" });
+  const essayWrap = el("div", { style: "display:none" });
+  essayWrap.appendChild(scoreInput.cloneNode());
+  typeSelect.onchange = () => {
+    mcWrap.style.display = typeSelect.value === "multiple_choice" ? "block" : "none";
+  };
+  qForm.appendChild(typeSelect);
+  qForm.appendChild(qText);
+  qForm.appendChild(mcWrap);
+  qForm.appendChild(scoreInput);
+  const addQBtn = el("button", { style: "font-size:13px" });
+  addQBtn.textContent = "➕ افزودن سؤال";
+  addQBtn.onclick = async () => {
+    if (!qText.value.trim()) return;
+    const options = [opt1.value, opt2.value, opt3.value, opt4.value].filter((v) => v.trim());
+    await api("add_question", {
+      quizId: quiz.id,
+      questionType: typeSelect.value,
+      questionText: qText.value.trim(),
+      options: typeSelect.value === "multiple_choice" ? options : undefined,
+      correctOption: typeSelect.value === "multiple_choice" ? Number(correctSelect.value) : undefined,
+      maxScore: Number(scoreInput.value) || 1,
+      orderIndex: quiz.questions.length
+    });
+    load();
+  };
+  qForm.appendChild(addQBtn);
+  wrap.appendChild(qForm);
+
+  const actions = el("div", { class: "row-actions" });
+  const toggleBtn = el("button", { class: "ghost" });
+  toggleBtn.textContent = quiz.is_active ? "غیرفعال کردن" : "فعال کردن";
+  toggleBtn.onclick = async () => {
+    await api("toggle_quiz", { quizId: quiz.id, isActive: !quiz.is_active });
+    load();
+  };
+  const delBtn = el("button", { class: "danger" });
+  delBtn.textContent = "🗑 حذف کل آزمون";
+  delBtn.onclick = async () => {
+    if (!confirm("مطمئنی؟ همه‌ی سؤالات این آزمون هم حذف می‌شن.")) return;
+    await api("delete_quiz", { quizId: quiz.id });
+    load();
+  };
+  actions.appendChild(toggleBtn);
+  actions.appendChild(delBtn);
+  wrap.appendChild(actions);
+
+  return wrap;
+}
+
+if (ownerToken) {
+  load();
+} else {
+  renderGate();
+}
+</script>
+</body>
+</html>
